@@ -8,6 +8,7 @@ use App\Entity\DocumentWorkflow;
 use App\Entity\User;
 use App\Enum\DocumentType;
 use App\Enum\ProductionOrderStatus;
+use App\Repository\OrderKmRepository;
 use App\Repository\ProductionOrderRepository;
 use App\Security\ProductionOrderAccess;
 use App\Service\ProductionOrderFileStorage;
@@ -53,6 +54,7 @@ final class ProductionOrderController extends AbstractController
         private readonly ProductionOrderFileStorage $storage,
         private readonly OrderDocumentWorkflowFactory $workflowFactory,
         private readonly ProductionOrderApprovalStatus $approvalStatus,
+        private readonly OrderKmRepository $orderKms,
     ) {
     }
 
@@ -286,6 +288,10 @@ final class ProductionOrderController extends AbstractController
             return $this->json(['message' => 'Нет права удалять этот файл.'], 403);
         }
 
+        if ($this->orderKms->findOneByGeneratedFile($file) !== null) {
+            return $this->json(['message' => 'Файл сформирован в конструкторе КМ. Измените или удалите его в конструкторе КМ.'], 422);
+        }
+
         $workflow = $this->entityManager->getRepository(DocumentWorkflow::class)
             ->findOneBy(['productionOrderFile' => $file]);
 
@@ -356,12 +362,21 @@ final class ProductionOrderController extends AbstractController
     {
         $documents = [];
         $documentPermissions = [];
+        $orderKms = $this->orderKms->findByOrder($order);
+        $kmIdByFileId = [];
+        foreach ($orderKms as $km) {
+            $fileId = $km->getGeneratedFile()?->getId();
+            if ($fileId !== null) {
+                $kmIdByFileId[$fileId] = $km->getId();
+            }
+        }
+        $firstKmId = ($orderKms[0] ?? null)?->getId();
 
         foreach (self::DOCUMENT_TYPES as $type) {
             $canView = $this->access->canViewDocument($user, $type);
             $documents[$type->value] = $canView
                 ? array_values(array_map(
-                    fn (ProductionOrderFile $file) => $this->serializeFile($order, $file),
+                    fn (ProductionOrderFile $file) => $this->serializeFile($order, $file, $kmIdByFileId[$file->getId()] ?? null),
                     array_filter(
                         $order->getFiles()->toArray(),
                         fn (ProductionOrderFile $file) => $file->getDocumentType() === $type
@@ -380,10 +395,14 @@ final class ProductionOrderController extends AbstractController
             'number' => $order->getNumber(),
             'name' => $order->getName(),
             'status' => $order->getStatus()->value,
+            'hasKm' => $firstKmId !== null,
+            'firstKmId' => $firstKmId,
             'documents' => $documents,
             'permissions' => [
                 'canEdit' => $this->access->canEditOrder($user),
                 'canIssue' => $this->access->canIssueOrder($user),
+                'canManageKm' => $this->access->canManageKm($user),
+                'canViewKm' => $this->access->canViewKm($user),
                 'documents' => $documentPermissions,
             ],
             'createdBy' => $order->getCreatedBy()?->getFullName(),
@@ -396,7 +415,7 @@ final class ProductionOrderController extends AbstractController
         ];
     }
 
-    private function serializeFile(ProductionOrder $order, ProductionOrderFile $file): array
+    private function serializeFile(ProductionOrder $order, ProductionOrderFile $file, ?int $kmId = null): array
     {
         $workflow = $this->workflowForFile($file);
 
@@ -409,6 +428,8 @@ final class ProductionOrderController extends AbstractController
             'uploadedAt' => $file->getUploadedAt()->format(DATE_ATOM),
             'workflowId' => $workflow?->getId(),
             'approvalStatus' => $workflow?->getStatus(),
+            'isKmConstructor' => $kmId !== null,
+            'kmId' => $kmId,
             'downloadUrl' => sprintf(
                 '/orders/%d/documents/%d/download',
                 $order->getId(),

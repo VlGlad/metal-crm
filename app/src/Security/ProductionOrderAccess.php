@@ -42,6 +42,16 @@ final class ProductionOrderAccess
         return $this->canCreateOrder($user);
     }
 
+    public function canManageKm(?User $user): bool
+    {
+        return $this->canCreateOrder($user);
+    }
+
+    public function canViewKm(?User $user): bool
+    {
+        return $this->canViewDocument($user, DocumentType::KM_PROJECT);
+    }
+
     public function canBeResponsible(?User $user): bool
     {
         return $user !== null && $user->isActive() && $this->canViewOrders($user);

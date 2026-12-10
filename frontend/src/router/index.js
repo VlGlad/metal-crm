@@ -6,6 +6,7 @@ import AnalyticsView from '../components/Analytics/AnalyticsView.vue'
 import LoginView from '../components/Auth/LoginView.vue'
 import UsersView from '../components/Admin/UsersView.vue'
 import OrdersView from '../components/Orders/OrdersView.vue'
+import OrderKmView from '../components/Orders/OrderKmView.vue'
 import MonthlyPlansView from '../components/MonthlyPlans/MonthlyPlansView.vue'
 import WorkingDocumentsView from '../components/WorkingDocuments/WorkingDocumentsView.vue'
 import ProcurementRequestsView from '../components/ProcurementRequests/ProcurementRequestsView.vue'
@@ -14,7 +15,7 @@ import TaskAssignmentsView from '../components/TaskAssignments/TaskAssignmentsVi
 import { canAccessProcurementRequests, PROCUREMENT_REQUEST_PARTICIPANT_ROLES } from '../constants/procurementRequestRoles.js'
 import { canAccessWorkingDocuments, WORKING_DOCUMENT_PARTICIPANT_ROLES } from '../constants/workingDocumentRoles.js'
 import { canAccessMonthlyPlans, MONTHLY_PLAN_PARTICIPANT_ROLES } from '../constants/monthlyPlanRoles.js'
-import { canAccessOrders, ORDER_PARTICIPANT_ROLES } from '../constants/orderRoles.js'
+import { canAccessOrders, KM_VIEWER_ROLES, ORDER_PARTICIPANT_ROLES } from '../constants/orderRoles.js'
 import { canAccessProductionProgress, PRODUCTION_PROGRESS_ROLES } from '../constants/productionProgressRoles.js'
 import { DOCUMENT_WORKFLOW_ROLES } from '../constants/documentWorkflowRoles.js'
 import { TASK_ASSIGNMENT_ROLES } from '../constants/taskAssignmentRoles.js'
@@ -98,6 +99,36 @@ const routes = [
       title: 'Заказы',
       requiresAuth: true,
       roles: ORDER_PARTICIPANT_ROLES
+    }
+  },
+  {
+    path: '/orders/:id/km/new',
+    name: 'order-km-new',
+    component: OrderKmView,
+    meta: {
+      title: 'Новый КМ',
+      requiresAuth: true,
+      roles: KM_VIEWER_ROLES
+    }
+  },
+  {
+    path: '/orders/:id/km/:kmId(\\d+)',
+    name: 'order-km',
+    component: OrderKmView,
+    meta: {
+      title: 'Конструктор КМ',
+      requiresAuth: true,
+      roles: KM_VIEWER_ROLES
+    }
+  },
+  {
+    path: '/orders/:id/km',
+    name: 'order-km-index',
+    component: OrderKmView,
+    meta: {
+      title: 'Конструктор КМ',
+      requiresAuth: true,
+      roles: KM_VIEWER_ROLES
     }
   },
   {
