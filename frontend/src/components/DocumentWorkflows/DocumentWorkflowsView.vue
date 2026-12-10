@@ -29,9 +29,18 @@
 
       <section class="card editor">
         <h2>{{ form.id ? form.title : 'Новый документ' }}</h2>
-        <RouterLink v-if="form.order" :to="{ name: 'orders', query: { id: form.order.id } }" class="order-link">
-          Заказ {{ form.order.number || `№${form.order.id}` }} · {{ form.order.name }}
-        </RouterLink>
+        <div v-if="form.order" class="order-links">
+          <RouterLink :to="{ name: 'orders', query: { id: form.order.id } }" class="order-link">
+            Заказ {{ form.order.number || `№${form.order.id}` }} · {{ form.order.name }}
+          </RouterLink>
+          <RouterLink
+            v-if="form.kmConstructor"
+            :to="{ name: 'order-km', params: { id: form.kmConstructor.orderId, kmId: form.kmConstructor.kmId } }"
+            class="km-open-link"
+          >
+            Открыть в конструкторе
+          </RouterLink>
+        </div>
         <p v-if="form.order && ['remarks', 'rejected'].includes(form.status)" class="muted">
           Для новой редакции загрузите новый файл в заказ. Решения по этому файлу останутся в истории.
         </p>
@@ -140,7 +149,7 @@ const eligibleUsers = computed(() => form.eligibleApproverIds === null || form.e
 const assignmentResponsibleGroups = computed(() => groupByDepartment(eligibleUsers.value))
 const assignmentCoExecutorGroups = computed(() => groupByDepartment(eligibleUsers.value.filter(user => user.id !== assignment.responsibleId)))
 
-function emptyWorkflow() { return { id: null, title: '', documentType: 'common', description: '', approverIds: [], files: [], approvals: [], events: [], status: 'draft', permissions: { canEdit: true, canStart: false, canDecide: false } } }
+function emptyWorkflow() { return { id: null, title: '', documentType: 'common', description: '', kmConstructor: null, approverIds: [], files: [], approvals: [], events: [], status: 'draft', permissions: { canEdit: true, canStart: false, canDecide: false } } }
 function emptyAssignment() { return { title: '', description: '', responsibleId: null, coExecutorIds: [], dueDate: new Date().toISOString().slice(0, 10) } }
 function normalize(item = {}) { return { ...emptyWorkflow(), ...item, description: item.description ?? '', approverIds: Array.isArray(item.approvals) ? item.approvals.map(step => step.approverId).filter(Boolean) : [], files: item.files ?? [], approvals: item.approvals ?? [], events: item.events ?? [], permissions: { ...emptyWorkflow().permissions, ...(item.permissions ?? {}) } } }
 function setMessage(type, message) { error.value = type === 'error' ? message : ''; success.value = type === 'success' ? message : '' }
@@ -178,6 +187,9 @@ h1, h2, h3, p { margin-top: 0; }.subtitle, .muted { color: #607080; }
 .form, .assignment-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }.wide { grid-column: 1 / -1; } select[multiple] { min-height: 130px; }
 .panel { margin-top: 20px; padding: 16px; border: 1px solid #e1e7ef; border-radius: 14px; background: #fbfcfe; }.file-list, .approvals, .events { display: grid; gap: 8px; margin-top: 12px; }.file-row, .approval-row, .event { min-width: 0; padding: 10px 12px; border: 1px solid #e1e7ef; border-radius: 10px; background: #fff; }.approval-row, .event { display: grid; gap: 5px; }
 .link { padding: 0; background: transparent; color: #1f63b6; text-align: left; }.danger { width: 30px; height: 30px; padding: 0; background: #fff0f0; color: #b42318; }.danger-button { background: #b42318; color: #fff; }
+.order-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }
+.km-open-link { padding: 6px 12px; border-radius: 9px; background: #eef4ff; color: #1f63b6; font-size: 13px; font-weight: 700; text-decoration: none; }
+.km-open-link:hover { background: #dce9ff; }
 .upload { display: inline-flex; width: auto; margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: #eef4ff; color: #1f63b6; cursor: pointer; }.upload input { display: none; }
 .decision-actions, .actions { justify-content: flex-end; margin-top: 14px; }
 @media (max-width: 1100px) { .layout, .form, .assignment-form { grid-template-columns: 1fr; } .wide { grid-column: auto; } }

@@ -76,6 +76,47 @@ final class ProductionOrderFileStorage
         ];
     }
 
+    public function storeContent(string $content, string $originalName, string $mimeType, int $orderId): array
+    {
+        $size = strlen($content);
+
+        if ($size <= 0) {
+            throw new \RuntimeException('Нельзя сохранить пустой файл.');
+        }
+
+        if ($size > self::MAX_FILE_SIZE) {
+            throw new \RuntimeException('Размер файла превышает 20 МБ.');
+        }
+
+        $originalName = trim(basename(str_replace('\\', '/', $originalName)));
+
+        if ($originalName === '' || mb_strlen($originalName) > 255) {
+            throw new \RuntimeException('Некорректное имя файла.');
+        }
+
+        $extension = mb_strtolower(pathinfo($originalName, PATHINFO_EXTENSION)) ?: 'pdf';
+        $relativeDirectory = (string) $orderId;
+        $targetDirectory = rtrim($this->uploadDirectory, '/') . '/' . $relativeDirectory;
+
+        if (!is_dir($targetDirectory) && !mkdir($targetDirectory, 0770, true) && !is_dir($targetDirectory)) {
+            throw new \RuntimeException('Не удалось подготовить каталог для загрузки.');
+        }
+
+        $fileName = bin2hex(random_bytes(24)) . '.' . $extension;
+        $targetPath = $targetDirectory . '/' . $fileName;
+
+        if (file_put_contents($targetPath, $content) === false) {
+            throw new \RuntimeException('Не удалось записать файл в хранилище.');
+        }
+
+        return [
+            'originalName' => $originalName,
+            'storedName' => $relativeDirectory . '/' . $fileName,
+            'mimeType' => $mimeType,
+            'size' => $size,
+        ];
+    }
+
     public function path(string $storedName): string
     {
         return rtrim($this->uploadDirectory, '/') . '/' . ltrim($storedName, '/');

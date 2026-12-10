@@ -141,16 +141,26 @@
                   <span>{{ formatFileSize(file.size) }}</span>
                   <span>{{ formatDateTime(file.uploadedAt) }}</span>
 
-                  <RouterLink
-                    v-if="file.workflowId"
-                    class="workflow-link"
-                    :to="{ name: 'document-workflows', query: { id: file.workflowId } }"
-                  >
-                    Согласование: {{ approvalStatusLabel(file.approvalStatus) }}
-                  </RouterLink>
+                  <div class="file-links">
+                    <RouterLink
+                      v-if="file.workflowId"
+                      class="workflow-link"
+                      :to="{ name: 'document-workflows', query: { id: file.workflowId } }"
+                    >
+                      Согласование: {{ approvalStatusLabel(file.approvalStatus) }}
+                    </RouterLink>
+
+                    <RouterLink
+                      v-if="file.isKmConstructor && file.kmId && form.permissions.canViewKm && form.id"
+                      class="km-constructor-link"
+                      :to="{ name: 'order-km', params: { id: form.id, kmId: file.kmId } }"
+                    >
+                      Открыть в конструкторе
+                    </RouterLink>
+                  </div>
 
                   <button
-                    v-if="documentPermission(documentType.value).canUpload && (!file.workflowId || file.approvalStatus === 'draft')"
+                    v-if="documentPermission(documentType.value).canUpload && !file.isKmConstructor && (!file.workflowId || file.approvalStatus === 'draft')"
                     class="remove-file"
                     type="button"
                     title="Удалить файл"
@@ -163,19 +173,44 @@
 
               <p v-else class="muted">Файлы ещё не загружены.</p>
 
-              <label
-                v-if="documentPermission(documentType.value).canUpload"
-                class="upload-control"
-                :class="{ disabled: !form.id || uploading }"
-              >
-                <span>{{ form.id ? 'Добавить файлы' : 'Сначала сохраните заказ' }}</span>
-                <input
-                  type="file"
-                  multiple
-                  :disabled="!form.id || uploading"
-                  @change="upload(documentType.value, $event)"
-                />
-              </label>
+              <div class="document-actions">
+                <template v-if="documentType.value === 'km_project'">
+                  <RouterLink
+                    v-if="form.permissions.canManageKm && form.id"
+                    class="km-action-btn"
+                    :to="{ name: 'order-km-new', params: { id: form.id } }"
+                  >
+                    Формирование КМ
+                  </RouterLink>
+                  <span
+                    v-else-if="form.permissions.canManageKm && !form.id"
+                    class="km-action-btn disabled"
+                  >
+                    Формирование КМ
+                  </span>
+                  <RouterLink
+                    v-else-if="form.permissions.canViewKm && form.firstKmId && form.id"
+                    class="km-action-btn"
+                    :to="{ name: 'order-km', params: { id: form.id, kmId: form.firstKmId } }"
+                  >
+                    Открыть в конструкторе
+                  </RouterLink>
+                </template>
+
+                <label
+                  v-if="documentPermission(documentType.value).canUpload"
+                  class="upload-control"
+                  :class="{ disabled: !form.id || uploading }"
+                >
+                  <span>{{ form.id ? 'Добавить файлы' : 'Сначала сохраните заказ' }}</span>
+                  <input
+                    type="file"
+                    multiple
+                    :disabled="!form.id || uploading"
+                    @change="upload(documentType.value, $event)"
+                  />
+                </label>
+              </div>
             </template>
           </article>
         </section>
@@ -222,9 +257,19 @@
                     <td>{{ formatDateTime(row.createdAt) }}</td>
                     <td>{{ row.actor || 'Не указан' }}</td>
                     <td>{{ auditActionLabel(row.action) }}</td>
-                    <td>{{ auditFieldLabel(row.field, row.documentType) }}</td>
+                    <td>{{ auditFieldLabel(row.field, row.documentType, row.kmTitle) }}</td>
                     <td>{{ formatAuditValue(row.field, row.oldValue) }}</td>
-                    <td>{{ formatAuditValue(row.field, row.newValue) }}</td>
+                    <td>
+                      <span>{{ formatAuditValue(row.field, row.newValue) }}</span>
+                      <button
+                        v-if="row.kmAuditLogId"
+                        type="button"
+                        class="km-diff-btn"
+                        @click="openKmDiff(row.kmAuditLogId)"
+                      >
+                        Было / Стало
+                      </button>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -243,6 +288,13 @@
         </section>
       </section>
     </section>
+
+    <OrderKmDiffModal
+      :open="kmDiffModal.open"
+      :order-id="form.id"
+      :log-id="kmDiffModal.logId"
+      @close="kmDiffModal.open = false"
+    />
   </main>
 </template>
 
@@ -250,6 +302,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import BaseAlert from '../ShiftTasks/BaseAlert.vue'
+import OrderKmDiffModal from './OrderKmDiffModal.vue'
 import {
   createOrder,
   deleteOrderFile,
@@ -298,6 +351,7 @@ const historyLoading = ref(false)
 const historyError = ref('')
 const historyRows = ref([])
 const historyCursor = ref(null)
+const kmDiffModal = reactive({ open: false, logId: null })
 let historyRequestVersion = 0
 const form = reactive(emptyOrder())
 const route = useRoute()
@@ -322,10 +376,14 @@ function emptyOrder() {
     number: '',
     name: '',
     status: 'draft',
+    hasKm: false,
+    firstKmId: null,
     documents: emptyDocuments(),
     permissions: {
       canEdit: false,
       canIssue: false,
+      canManageKm: false,
+      canViewKm: false,
       documents: emptyDocumentPermissions()
     },
     responsibleId: null,
@@ -393,6 +451,13 @@ function resetHistory() {
   historyError.value = ''
   historyRows.value = []
   historyCursor.value = null
+  kmDiffModal.open = false
+  kmDiffModal.logId = null
+}
+
+function openKmDiff(logId) {
+  kmDiffModal.logId = logId
+  kmDiffModal.open = true
 }
 
 function toggleHistory() {
@@ -428,8 +493,10 @@ async function loadHistory() {
         action: change.action,
         field: field.field,
         documentType: field.documentType,
+        kmTitle: field.kmTitle ?? null,
         oldValue: field.oldValue,
-        newValue: field.newValue
+        newValue: field.newValue,
+        kmAuditLogId: field.kmAuditLogId ?? null
       }))
     })
 
@@ -620,11 +687,18 @@ function auditActionLabel(action) {
     delete: 'Удаление',
     file_upload: 'Загрузка документа',
     file_delete: 'Удаление документа',
-    file_update: 'Изменение документа'
+    file_update: 'Изменение документа',
+    km_create: 'Создание КМ',
+    km_update: 'Изменение КМ',
+    km_delete: 'Удаление КМ'
   }[action] || action
 }
 
-function auditFieldLabel(field, documentType) {
+function auditFieldLabel(field, documentType, kmTitle = null) {
+  if (field === 'km_constructor') {
+    return kmTitle ? `Конструктор КМ (${kmTitle})` : 'Конструктор КМ'
+  }
+
   if (field === 'document') {
     const type = documentTypes.find(item => item.value === documentType)
     return type ? `Документ: ${type.label}` : 'Документ'
@@ -912,12 +986,80 @@ h1 {
   flex-direction: row;
   align-items: center;
   width: auto;
-  margin-top: 14px;
   padding: 10px 14px;
   border-radius: 10px;
   background: #eef4ff;
   color: #1f63b6;
   cursor: pointer;
+}
+
+.document-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.km-action-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #1f63b6;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.km-action-btn:hover {
+  background: #185199;
+}
+
+.km-action-btn.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.file-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.km-constructor-link {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #eef4ff;
+  color: #1f63b6;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.km-constructor-link:hover {
+  background: #dce9ff;
+}
+
+.km-diff-btn {
+  margin-left: 8px;
+  padding: 4px 9px;
+  border: 1px solid #d6e4ff;
+  border-radius: 8px;
+  background: #eef4ff;
+  color: #1f63b6;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.km-diff-btn:hover {
+  background: #dce9ff;
 }
 
 .upload-control.disabled {
@@ -1025,7 +1167,7 @@ h1 {
     display: none;
   }
 
-  .file-row .workflow-link {
+  .file-row .file-links {
     grid-column: 1 / -1;
   }
 }

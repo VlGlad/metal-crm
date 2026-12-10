@@ -22,10 +22,13 @@ final class AuditLogRepository extends ServiceEntityRepository
             ->addSelect('actor')
             ->andWhere('(
                 (audit.entityType = :orderType AND audit.entityId = :orderId)
-                OR (audit.entityType = :fileType AND audit.parentEntityType = :orderType AND audit.parentEntityId = :orderId)
+                OR (audit.entityType IN (:childTypes) AND audit.parentEntityType = :orderType AND audit.parentEntityId = :orderId)
             )')
             ->setParameter('orderType', AuditEntityType::ProductionOrder->value)
-            ->setParameter('fileType', AuditEntityType::ProductionOrderFile->value)
+            ->setParameter('childTypes', [
+                AuditEntityType::ProductionOrderFile->value,
+                AuditEntityType::OrderKm->value,
+            ])
             ->setParameter('orderId', $orderId)
             ->orderBy('audit.id', 'DESC')
             ->setMaxResults($limit);
@@ -35,5 +38,45 @@ final class AuditLogRepository extends ServiceEntityRepository
         }
 
         return $query->getQuery()->getResult();
+    }
+
+    /** @return list<AuditLog> */
+    public function findOrderKmChanges(int $orderId, ?int $kmId = null, int $limit = 50): array
+    {
+        $qb = $this->createQueryBuilder('audit')
+            ->leftJoin('audit.user', 'actor')
+            ->addSelect('actor')
+            ->andWhere('audit.entityType = :kmType')
+            ->andWhere('audit.parentEntityType = :orderType')
+            ->andWhere('audit.parentEntityId = :orderId')
+            ->setParameter('kmType', AuditEntityType::OrderKm->value)
+            ->setParameter('orderType', AuditEntityType::ProductionOrder->value)
+            ->setParameter('orderId', $orderId)
+            ->orderBy('audit.id', 'DESC')
+            ->setMaxResults($limit);
+
+        if ($kmId !== null) {
+            $qb->andWhere('audit.entityId = :kmId')
+                ->setParameter('kmId', $kmId);
+        }
+
+        return $qb->getQuery()->getResult();
+    }
+
+    public function findOrderKmChange(int $orderId, int $logId): ?AuditLog
+    {
+        return $this->createQueryBuilder('audit')
+            ->leftJoin('audit.user', 'actor')
+            ->addSelect('actor')
+            ->andWhere('audit.id = :logId')
+            ->andWhere('audit.entityType = :kmType')
+            ->andWhere('audit.parentEntityType = :orderType')
+            ->andWhere('audit.parentEntityId = :orderId')
+            ->setParameter('logId', $logId)
+            ->setParameter('kmType', AuditEntityType::OrderKm->value)
+            ->setParameter('orderType', AuditEntityType::ProductionOrder->value)
+            ->setParameter('orderId', $orderId)
+            ->getQuery()
+            ->getOneOrNullResult();
     }
 }

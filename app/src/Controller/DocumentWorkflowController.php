@@ -8,6 +8,7 @@ use App\Entity\DocumentWorkflowEvent;
 use App\Entity\DocumentWorkflowFile;
 use App\Entity\TaskAssignment;
 use App\Entity\User;
+use App\Repository\OrderKmRepository;
 use App\Repository\UserRepository;
 use App\Security\ProductionOrderAccess;
 use App\Service\DocumentWorkflowFileStorage;
@@ -49,6 +50,7 @@ final class DocumentWorkflowController extends AbstractController
         private readonly ProductionOrderAccess $orderAccess,
         private readonly ProductionOrderApprovalStatus $orderApprovalStatus,
         private readonly TaskAssignmentExecutors $taskExecutors,
+        private readonly OrderKmRepository $orderKms,
     ) {}
 
     #[Route('', methods: ['GET'])]
@@ -325,6 +327,10 @@ final class DocumentWorkflowController extends AbstractController
     {
         $source = $workflow->getProductionOrderFile();
         $order = $source?->getProductionOrder();
+        $km = $source ? $this->orderKms->findOneByGeneratedFile($source) : null;
+        $kmConstructor = ($km && $order)
+            ? ['orderId' => $order->getId(), 'kmId' => $km->getId()]
+            : null;
         $files = array_map(fn (DocumentWorkflowFile $file) => [
             'id' => $file->getId(), 'name' => $file->getOriginalName(), 'mimeType' => $file->getMimeType(), 'size' => $file->getSize(),
             'uploadedBy' => $file->getUploadedBy()?->getFullName(), 'uploadedAt' => $file->getUploadedAt()->format(DATE_ATOM),
@@ -350,6 +356,7 @@ final class DocumentWorkflowController extends AbstractController
             'status' => $workflow->getStatus(),
             'files' => $files,
             'order' => $order ? ['id' => $order->getId(), 'number' => $order->getNumber(), 'name' => $order->getName(), 'documentType' => $source->getDocumentType()->value] : null,
+            'kmConstructor' => $kmConstructor,
             'eligibleApproverIds' => $source ? array_values(array_map(
                 fn (User $user) => $user->getId(),
                 array_filter($this->users->findBy(['isActive' => true]), fn (User $user) => $this->orderAccess->canViewDocument($user, $source->getDocumentType()))

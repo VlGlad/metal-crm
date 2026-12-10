@@ -138,4 +138,11 @@ class ProductionOrderFile
     {
         return $this->uploadedAt;
     }
+
+    public function setUploadedAt(\DateTimeImmutable $uploadedAt): self
+    {
+        $this->uploadedAt = $uploadedAt;
+
+        return $this;
+    }
 }

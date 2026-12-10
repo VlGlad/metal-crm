@@ -130,6 +130,10 @@ final class GetOrderChangesController extends AbstractController
 
     private function canViewChange(AuditLog $log, ?User $user): bool
     {
+        if ($log->getEntityType() === AuditEntityType::OrderKm) {
+            return $this->access->canViewKm($user);
+        }
+
         if ($log->getEntityType() !== AuditEntityType::ProductionOrderFile) {
             return true;
         }
@@ -147,6 +151,31 @@ final class GetOrderChangesController extends AbstractController
     {
         $old = $log->getOldValues() ?? [];
         $new = $log->getNewValues() ?? [];
+
+        if ($log->getEntityType() === AuditEntityType::OrderKm) {
+            $context = $log->getContext() ?? [];
+            $summary = $context['summary'] ?? ['added' => 0, 'updated' => 0, 'removed' => 0, 'titleChanged' => false];
+
+            return [
+                'id' => $log->getId(),
+                'action' => match ($log->getAction()) {
+                    'create' => 'km_create',
+                    'delete' => 'km_delete',
+                    default => 'km_update',
+                },
+                'createdAt' => $log->getCreatedAt()->format(DATE_ATOM),
+                'actor' => $log->getUser()?->getFullName(),
+                'fields' => [[
+                    'field' => 'km_constructor',
+                    'documentType' => DocumentType::KM_PROJECT->value,
+                    'kmTitle' => $context['kmTitle'] ?? null,
+                    'oldValue' => null,
+                    'newValue' => $this->formatKmSummary($summary),
+                    'kmAuditLogId' => $log->getId(),
+                    'kmSummary' => $summary,
+                ]],
+            ];
+        }
 
         if ($log->getEntityType() === AuditEntityType::ProductionOrderFile) {
             return [
@@ -186,5 +215,24 @@ final class GetOrderChangesController extends AbstractController
             'actor' => $log->getUser()?->getFullName(),
             'fields' => $fields,
         ];
+    }
+
+    private function formatKmSummary(array $summary): string
+    {
+        $parts = [];
+        if (!empty($summary['titleChanged'])) {
+            $parts[] = 'изменено название';
+        }
+        if (($added = (int) ($summary['added'] ?? 0)) > 0) {
+            $parts[] = sprintf('добавлено: %d', $added);
+        }
+        if (($updated = (int) ($summary['updated'] ?? 0)) > 0) {
+            $parts[] = sprintf('изменено: %d', $updated);
+        }
+        if (($removed = (int) ($summary['removed'] ?? 0)) > 0) {
+            $parts[] = sprintf('удалено: %d', $removed);
+        }
+
+        return $parts !== [] ? implode(', ', $parts) : 'без изменений';
     }
 }
