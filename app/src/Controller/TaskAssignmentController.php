@@ -9,6 +9,7 @@ use App\Entity\TaskAssignmentEvent;
 use App\Entity\User;
 use App\Repository\UserRepository;
 use App\Security\ProductionOrderAccess;
+use App\Security\TaskAssignmentAccess;
 use App\Service\TaskAssignmentExecutors;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -41,6 +42,7 @@ final class TaskAssignmentController extends AbstractController
         private readonly UserRepository $users,
         private readonly ProductionOrderAccess $orderAccess,
         private readonly TaskAssignmentExecutors $executors,
+        private readonly TaskAssignmentAccess $access,
     ) {}
 
     #[Route('', methods: ['GET'])]
@@ -194,11 +196,17 @@ final class TaskAssignmentController extends AbstractController
             'completedAt' => $assignment->getCompletedAt()?->format(DATE_ATOM),
             'createdAt' => $assignment->getCreatedAt()->format(DATE_ATOM),
             'updatedAt' => $assignment->getUpdatedAt()->format(DATE_ATOM),
-            'events' => array_map(fn (TaskAssignmentEvent $event) => [
-                'id' => $event->getId(), 'eventType' => $event->getEventType(), 'comment' => $event->getComment(),
-                'createdBy' => $event->getCreatedBy()?->getFullName(), 'createdByLabel' => $event->getCreatedBy()?->getDisplayLabel(),
-                'createdAt' => $event->getCreatedAt()->format(DATE_ATOM),
-            ], $assignment->getEvents()->toArray()),
+            'events' => array_map(function (TaskAssignmentEvent $event) use ($assignment): array {
+                $canManageComment = $this->access->canEditEventComment($assignment, $event, $this->currentUser());
+
+                return [
+                    'id' => $event->getId(), 'eventType' => $event->getEventType(), 'comment' => $event->getComment(),
+                    'createdBy' => $event->getCreatedBy()?->getFullName(), 'createdByLabel' => $event->getCreatedBy()?->getDisplayLabel(),
+                    'createdAt' => $event->getCreatedAt()->format(DATE_ATOM),
+                    'canEdit' => $canManageComment,
+                    'canDelete' => $canManageComment,
+                ];
+            }, $assignment->getEvents()->toArray()),
             'permissions' => [
                 'canEdit' => $this->canManage($assignment, $this->currentUser()),
                 'canStart' => $this->canWorkOn($assignment, $this->currentUser()),
@@ -258,21 +266,11 @@ final class TaskAssignmentController extends AbstractController
     }
     private function canView(TaskAssignment $assignment, ?User $user): bool
     {
-        if (!$user) return false;
-        if ($source = $assignment->getDocumentWorkflow()?->getProductionOrderFile()) {
-            if (!$this->orderAccess->canViewDocument($user, $source->getDocumentType())) return false;
-        }
-        return $this->hasAnyRole($user, self::LEADERSHIP_ROLES)
-            || $assignment->getCreatedBy()?->getId() === $user->getId()
-            || $assignment->isExecutor($user);
+        return $this->access->canView($assignment, $user);
     }
     private function canManage(TaskAssignment $assignment, ?User $user): bool
     {
-        if (!$user) return false;
-        if ($source = $assignment->getDocumentWorkflow()?->getProductionOrderFile()) {
-            if (!$this->orderAccess->canViewDocument($user, $source->getDocumentType())) return false;
-        }
-        return $this->hasAnyRole($user, self::LEADERSHIP_ROLES) || $assignment->getCreatedBy()?->getId() === $user->getId();
+        return $this->access->canManage($assignment, $user);
     }
     private function canWorkOn(TaskAssignment $assignment, ?User $user): bool
     {
